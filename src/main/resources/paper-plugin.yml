@@ -1,0 +1,18 @@
+name: ATradeNPC
+version: '${project.version}'
+main: io.github.Ayzmi.aTradeNpc.ATradeNPC
+api-version: '26.3'
+description: '${project.description}'
+author: Ayzmi
+
+# Paper plugin: commands are registered through the Brigadier lifecycle API and permissions in code.
+dependencies:
+  server:
+    FancyHolograms:
+      load: BEFORE
+      required: false
+      join-classpath: true
+    Vault:
+      load: BEFORE
+      required: false
+      join-classpath: true
