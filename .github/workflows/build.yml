@@ -1,14 +1,17 @@
-name: Build
+name: Build & Release
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # needed to publish the release asset when a v* tag is pushed
     steps:
       - uses: actions/checkout@v4
 
@@ -27,3 +30,13 @@ jobs:
         with:
           name: ATradeNPC
           path: target/ATradeNPC-*.jar
+
+      # Pushing a tag like v1.0.0 builds the jar and attaches it to a GitHub Release,
+      # so players can download ATradeNPC-<version>.jar without building it themselves.
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: target/ATradeNPC-*.jar
+          generate_release_notes: true
+          fail_on_unmatched_files: true
