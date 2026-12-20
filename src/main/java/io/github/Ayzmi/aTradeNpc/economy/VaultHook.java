@@ -8,6 +8,8 @@ import org.bukkit.plugin.RegisteredServiceProvider;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Vault economy. The service is looked up lazily, because the economy plugin
@@ -15,6 +17,7 @@ import java.util.Locale;
  */
 public class VaultHook {
 
+    private static final Logger LOGGER = Logger.getLogger("ATradeNPC");
     private static final DecimalFormat FORMAT = new DecimalFormat("#,##0.##", DecimalFormatSymbols.getInstance(Locale.US));
 
     private Economy economy;
@@ -45,7 +48,18 @@ public class VaultHook {
 
     public boolean has(OfflinePlayer player, double amount) {
         Economy eco = economy();
-        return eco != null && Double.isFinite(amount) && (amount <= 0 || eco.has(player, amount));
+        if (eco == null || !Double.isFinite(amount)) {
+            return false;
+        }
+        if (amount <= 0) {
+            return true;
+        }
+        try {
+            return eco.has(player, amount);
+        } catch (RuntimeException e) {
+            logError("has", player, amount, e);
+            return false;
+        }
     }
 
     public boolean withdraw(OfflinePlayer player, double amount) {
@@ -53,7 +67,15 @@ public class VaultHook {
         if (eco == null || !Double.isFinite(amount)) {
             return false;
         }
-        return amount <= 0 || eco.withdrawPlayer(player, amount).transactionSuccess();
+        if (amount <= 0) {
+            return true;
+        }
+        try {
+            return eco.withdrawPlayer(player, amount).transactionSuccess();
+        } catch (RuntimeException e) {
+            logError("withdraw", player, amount, e);
+            return false;
+        }
     }
 
     public boolean deposit(OfflinePlayer player, double amount) {
@@ -61,7 +83,19 @@ public class VaultHook {
         if (eco == null || !Double.isFinite(amount)) {
             return false;
         }
-        return amount <= 0 || eco.depositPlayer(player, amount).transactionSuccess();
+        if (amount <= 0) {
+            return true;
+        }
+        try {
+            return eco.depositPlayer(player, amount).transactionSuccess();
+        } catch (RuntimeException e) {
+            logError("deposit", player, amount, e);
+            return false;
+        }
+    }
+
+    private static void logError(String action, OfflinePlayer player, double amount, RuntimeException e) {
+        LOGGER.log(Level.WARNING, "Vault " + action + " failed for " + player.getUniqueId() + " (" + amount + ")", e);
     }
 
     public String format(double amount) {

@@ -2,7 +2,6 @@ package io.github.Ayzmi.aTradeNpc.command;
 
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 
 import java.util.List;
 import java.util.Locale;
@@ -12,9 +11,13 @@ final class CommandUtil {
     private CommandUtil() {
     }
 
-    /** Who runs the command: the player for {@code /execute as <player> run ...}, otherwise the sender. */
+    /**
+     * Who runs the command: always the sender that triggered it. The executor of
+     * {@code /execute as <player> run ...} may be a different, more privileged player,
+     * so it must never replace the sender for permission checks or identity.
+     */
     static CommandSender actor(CommandSourceStack stack) {
-        return stack.getExecutor() instanceof Player player ? player : stack.getSender();
+        return stack.getSender();
     }
 
     /** Brigadier passes no argument for a bare "/cmd "; treat it as one empty argument. */

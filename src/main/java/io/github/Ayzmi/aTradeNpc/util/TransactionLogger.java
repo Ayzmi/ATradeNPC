@@ -40,7 +40,8 @@ public class TransactionLogger {
         if (!enabled) {
             return;
         }
-        String line = "[" + LocalDateTime.now().format(FORMAT) + "] " + message + System.lineSeparator();
+        String line = "[" + LocalDateTime.now().format(FORMAT) + "] "
+                + message.replace('\r', ' ').replace('\n', ' ') + System.lineSeparator();
         executor.execute(() -> {
             try {
                 file.getParentFile().mkdirs();

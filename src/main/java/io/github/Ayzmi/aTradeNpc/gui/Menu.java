@@ -44,6 +44,9 @@ public abstract class Menu implements InventoryHolder {
     }
 
     public void open() {
+        if (!plugin.isEnabled() || !player.isOnline()) {
+            return;
+        }
         int size = Math.max(9, Math.min(54, size() - size() % 9));
         inventory = Bukkit.createInventory(this, size, Text.parse(title()));
         render();

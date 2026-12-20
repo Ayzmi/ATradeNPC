@@ -122,14 +122,15 @@ public class ATradeCommand implements BasicCommand {
     /** Shop by id argument, or the NPC the player is looking at. Sends an error when not found. */
     private TradeShop findShop(CommandSender sender, String[] args, int index) {
         if (args.length > index) {
+            String raw = args[index];
             try {
-                TradeShop shop = plugin.getShopManager().get(Integer.parseInt(args[index].replace("#", "")));
+                TradeShop shop = plugin.getShopManager().get(Integer.parseInt(raw.startsWith("#") ? raw.substring(1) : raw));
                 if (shop != null) {
                     return shop;
                 }
             } catch (NumberFormatException ignored) {
             }
-            lang().send(sender, "shopNotFound", "%id%", args[index]);
+            lang().send(sender, "shopNotFound", "%id%", raw);
             return null;
         }
         if (sender instanceof Player player) {
@@ -390,7 +391,8 @@ public class ATradeCommand implements BasicCommand {
             Bukkit.getOnlinePlayers().forEach(p -> out.add(p.getName()));
             return CommandUtil.filter(out, args[1]);
         }
-        if (args.length == 3 && sub.equals("open")) {
+        if (args.length == 3 && sub.equals("open")
+                && (sender.hasPermission("atradenpc.open") || sender.hasPermission("atradenpc.admin"))) {
             Bukkit.getOnlinePlayers().forEach(p -> out.add(p.getName()));
             return CommandUtil.filter(out, args[2]);
         }

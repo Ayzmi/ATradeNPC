@@ -56,7 +56,7 @@ public class TransactionService {
         Lang lang = plugin.getLang();
         VaultHook eco = plugin.getVault();
         if (offer.getType() == OfferType.COMMAND) {
-            if (times <= 0) return 0;
+            if (times <= 0 || !player.isOnline()) return 0;
             if (shop.isRemoved() || shop.getType() != ShopType.ADMIN || !shop.getOffers().contains(offer)
                     || offer.validate() != null) {
                 lang.send(player, "offerChanged");
@@ -162,6 +162,9 @@ public class TransactionService {
         if (offer.getType() != OfferType.TRADE && !eco.isAvailable()) {
             return Failure.NO_ECONOMY;
         }
+        if (playerShop && shop.getOwner() == null) {
+            return Failure.OUT_OF_STOCK;
+        }
 
         Inventory storage = null;
         ItemStack[] chest = null;
@@ -225,7 +228,7 @@ public class TransactionService {
                 }
                 if (playerShop) {
                     double tax = price * plugin.getSettings().taxPercent / 100.0;
-                    eco.deposit(owner, price - tax);
+                    payout(owner, price - tax, "buy offer payout at shop #" + shop.getId());
                 }
             }
             case SELL -> {
@@ -240,9 +243,10 @@ public class TransactionService {
                         return Failure.OWNER_NO_MONEY;
                     }
                 }
-                if (!eco.deposit(player, price)) {
-                    if (playerShop) {
-                        eco.deposit(owner, price); // refund
+                if (!payout(player, price, "sell offer payout at shop #" + shop.getId())) {
+                    if (playerShop && !payout(owner, price, "sell offer refund at shop #" + shop.getId())) {
+                        plugin.getLogger().severe("Could not refund owner " + shop.getOwnerName() + " of shop #"
+                                + shop.getId() + " after a failed sale payout; manual correction may be needed");
                     }
                     return Failure.NO_ECONOMY;
                 }
@@ -260,6 +264,16 @@ public class TransactionService {
             storage.setContents(chest);
         }
         return null;
+    }
+
+    /** Deposits money and reports failures instead of silently losing a payout. */
+    private boolean payout(OfflinePlayer target, double amount, String what) {
+        if (plugin.getVault().deposit(target, amount)) {
+            return true;
+        }
+        plugin.getLogger().severe("Vault deposit failed (" + what + "): "
+                + plugin.getVault().format(amount) + " to " + target.getUniqueId());
+        return false;
     }
 
     /** Inventory of the storage container of a player shop (whole double chest), or null if missing. */

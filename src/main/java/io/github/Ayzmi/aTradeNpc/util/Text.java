@@ -4,6 +4,9 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextReplacementConfig;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEventSource;
+import net.kyori.adventure.text.format.Style;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver;
@@ -15,6 +18,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Text parsing. Every configurable string supports MiniMessage tags mixed with
@@ -30,6 +35,7 @@ public final class Text {
                     StandardTags.rainbow(), StandardTags.reset()))
             .build();
     private static final String COLOR_CODES = "0123456789abcdef";
+    private static final Pattern PLACEHOLDER = Pattern.compile("%[A-Za-z0-9_-]+%");
 
     private Text() {
     }
@@ -69,9 +75,34 @@ public final class Text {
         return PlainTextComponentSerializer.plainText().serialize(component);
     }
 
-    /** Serializes a component back to a MiniMessage string, so it can be embedded in another message. */
+    /**
+     * Serializes a component back to a MiniMessage string, so it can be embedded in another message.
+     * Click, hover and insertion data is removed first so text copied from item names cannot run
+     * commands or fake tooltips when it is parsed again.
+     */
     public static String mini(Component component) {
-        return MM.serialize(component);
+        return MM.serialize(stripEvents(component));
+    }
+
+    public static Component stripEvents(Component component) {
+        if (component == null) {
+            return Component.empty();
+        }
+        Style style = component.style().toBuilder()
+                .clickEvent((ClickEvent<?>) null)
+                .hoverEvent((HoverEventSource<?>) null)
+                .insertion((String) null)
+                .build();
+        Component out = component.style(style);
+        List<Component> children = out.children();
+        if (!children.isEmpty()) {
+            List<Component> safe = new ArrayList<>(children.size());
+            for (Component child : children) {
+                safe.add(stripEvents(child));
+            }
+            out = out.children(safe);
+        }
+        return out;
     }
 
     /** Replaces literal placeholders inside an item's name and lore (keeps formatting). */
@@ -110,15 +141,25 @@ public final class Text {
         return out;
     }
 
+    /**
+     * Single-pass literal placeholder replacement. Values that happen to contain another placeholder
+     * token (e.g. a shop or item name "%price%") are inserted as-is and never expanded again.
+     */
     public static String replace(String input, Map<String, String> placeholders) {
         if (input == null) {
             return "";
         }
-        String out = input;
-        for (Map.Entry<String, String> e : placeholders.entrySet()) {
-            out = out.replace(e.getKey(), e.getValue() == null ? "" : e.getValue());
+        if (input.isEmpty() || placeholders.isEmpty()) {
+            return input;
         }
-        return out;
+        Matcher matcher = PLACEHOLDER.matcher(input);
+        StringBuilder out = new StringBuilder(input.length());
+        while (matcher.find()) {
+            String value = placeholders.get(matcher.group());
+            matcher.appendReplacement(out, Matcher.quoteReplacement(value == null ? matcher.group() : value));
+        }
+        matcher.appendTail(out);
+        return out.toString();
     }
 
     /**

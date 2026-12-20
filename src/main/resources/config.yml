@@ -96,7 +96,7 @@ player-shops:
     - BARREL
   # Fire a test right-click on the chest when creating, so claim/protection plugins can deny it.
   check-chest-access: true
-  # Only the owner (and admins) can open/break the storage chest, and hoppers can't pull from it.
+  # Only the owner (and admins) can open/break the storage chest, and hoppers can't pull from or push into it.
   protect-chest: true
   # Percentage taken from money the owner earns when a customer buys (0 = no tax).
   tax-percent: 0.0

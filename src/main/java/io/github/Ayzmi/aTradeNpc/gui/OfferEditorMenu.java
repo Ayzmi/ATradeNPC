@@ -196,7 +196,9 @@ public class OfferEditorMenu extends Menu {
 
     @Override
     public void onBottomClick(InventoryClickEvent event) {
-        if (!commandAllowed()) return;
+        if (!commandAllowed() || shop.isRemoved() || !shop.canEdit(player)) {
+            return;
+        }
         ItemStack clicked = event.getCurrentItem();
         if (ItemUtil.isEmpty(clicked) || !isItemSlot(selected)) {
             return;
@@ -224,7 +226,7 @@ public class OfferEditorMenu extends Menu {
     }
 
     private void reopen() {
-        if (!shop.isRemoved()) {
+        if (!shop.isRemoved() && shop.canEdit(player)) {
             open();
         }
     }

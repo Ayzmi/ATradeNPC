@@ -273,12 +273,21 @@ public class ShopManager {
         if (shop != null) {
             return shop;
         }
-        if (block.getBlockData() instanceof Chest chest && chest.getType() != Chest.Type.SINGLE
-                && block.getState(false) instanceof org.bukkit.block.Chest state
-                && state.getInventory().getHolder(false) instanceof DoubleChest dc) {
+        if (!(block.getBlockData() instanceof Chest chest) || chest.getType() == Chest.Type.SINGLE) {
+            return null;
+        }
+        // Any container state (chest, trapped chest, ...) whose other half may be the linked block.
+        if (block.getState(false) instanceof org.bukkit.block.Container container
+                && container.getInventory().getHolder(false) instanceof DoubleChest dc) {
             for (InventoryHolder side : new InventoryHolder[]{dc.getLeftSide(false), dc.getRightSide(false)}) {
-                if (side instanceof org.bukkit.block.Chest c && !c.getBlock().equals(block)) {
-                    return byContainer.get(key(c.getBlock()));
+                if (side instanceof org.bukkit.block.BlockState state) {
+                    Block sideBlock = state.getBlock();
+                    if (!sideBlock.equals(block)) {
+                        shop = byContainer.get(key(sideBlock));
+                        if (shop != null) {
+                            return shop;
+                        }
+                    }
                 }
             }
         }

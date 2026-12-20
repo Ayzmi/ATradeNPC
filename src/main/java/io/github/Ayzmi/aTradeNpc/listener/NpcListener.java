@@ -10,11 +10,13 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityPortalEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.PlayerLeashEntityEvent;
 import org.bukkit.event.entity.VillagerCareerChangeEvent;
+import org.bukkit.event.player.PlayerFishEvent;
 import org.bukkit.event.player.PlayerInteractAtEntityEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.world.ChunkLoadEvent;
@@ -35,7 +37,7 @@ public class NpcListener implements Listener {
         return entity.getPersistentDataContainer().has(plugin.getShopKey(), PersistentDataType.INTEGER);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onInteract(PlayerInteractEntityEvent event) {
         TradeShop shop = plugin.getShopManager().getByEntity(event.getRightClicked());
         if (shop == null) {
@@ -98,6 +100,27 @@ public class NpcListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onLeash(PlayerLeashEntityEvent event) {
+        if (isNpc(event.getEntity())) {
+            event.setCancelled(true);
+        }
+    }
+
+    /** Fishing rods must not drag a shop NPC around. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onFish(PlayerFishEvent event) {
+        Entity hooked = event.getHook().getHookedEntity();
+        if (hooked == null) {
+            hooked = event.getCaught();
+        }
+        if (hooked != null && isNpc(hooked)) {
+            event.setCancelled(true);
+            event.getHook().remove();
+        }
+    }
+
+    /** Portals must not move or duplicate a shop NPC into another dimension. */
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    public void onPortal(EntityPortalEvent event) {
         if (isNpc(event.getEntity())) {
             event.setCancelled(true);
         }

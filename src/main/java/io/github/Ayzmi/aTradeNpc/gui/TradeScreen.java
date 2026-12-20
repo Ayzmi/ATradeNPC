@@ -21,6 +21,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.TradeSelectEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -32,9 +33,12 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -60,6 +64,8 @@ public class TradeScreen implements Listener {
     private final NamespacedKey displayKey;
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final Map<UUID, Long> lastTrade = new HashMap<>();
+    /** Every merchant created here, so vanilla trading can never run on our screen without a session. */
+    private final Set<Merchant> ownMerchants = Collections.newSetFromMap(new IdentityHashMap<>());
 
     public TradeScreen(ATradeNPC plugin) {
         this.plugin = plugin;
@@ -67,6 +73,9 @@ public class TradeScreen implements Listener {
     }
 
     public void open(Player player, TradeShop shop) {
+        if (!player.isOnline() || shop.isRemoved()) {
+            return;
+        }
         if (shop.getOffers().isEmpty()) {
             plugin.getLang().send(player, "noOffers");
             return;
@@ -83,7 +92,15 @@ public class TradeScreen implements Listener {
                 .merchant(merchant)
                 .checkReachable(false)
                 .build(player);
+        ownMerchants.add(merchant);
         player.openInventory(view);
+        // If another plugin cancelled opening the screen, the old screen (and its session) stays
+        // untouched. Never register a session for a merchant the player is not looking at.
+        if (!(player.getOpenInventory().getTopInventory() instanceof MerchantInventory opened)
+                || opened.getMerchant() != merchant) {
+            ownMerchants.remove(merchant);
+            return;
+        }
         sessions.put(player.getUniqueId(), new Session(shop, merchant, offers, new Selection()));
         plugin.getSounds().play(player, "open-shop");
     }
@@ -144,12 +161,19 @@ public class TradeScreen implements Listener {
         return session;
     }
 
+    /** True when the inventory is a merchant screen created by this plugin. */
+    private boolean owns(Inventory top) {
+        return top instanceof MerchantInventory mi && ownMerchants.contains(mi.getMerchant());
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getWhoClicked() instanceof Player player)) {
+        if (!(event.getWhoClicked() instanceof Player player) || event.isCancelled()) {
             return;
         }
-        Session session = session(player, event.getView().getTopInventory());
+        Inventory topInventory = event.getView().getTopInventory();
+        Session session = session(player, topInventory);
+        boolean owns = owns(topInventory);
         // Protect leaked icons even after the merchant has been closed. SELL's result
         // icon is handled below as a money transaction, never as an item transfer.
         boolean result = session != null && event.getRawSlot() == RESULT_SLOT;
@@ -161,9 +185,15 @@ public class TradeScreen implements Listener {
             return;
         }
         if (session == null) {
+            if (owns) {
+                // Our merchant is somehow on screen without a valid session: never let vanilla
+                // process the click (a recipe could otherwise hand out items without payment).
+                event.setCancelled(true);
+                syncLater(player);
+            }
             return;
         }
-        MerchantInventory inv = (MerchantInventory) event.getView().getTopInventory();
+        MerchantInventory inv = (MerchantInventory) topInventory;
         if (event.getAction() == InventoryAction.COLLECT_TO_CURSOR) {
             event.setCancelled(true);
             syncLater(player);
@@ -245,12 +275,16 @@ public class TradeScreen implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH)
     public void onDrag(InventoryDragEvent event) {
-        if (event.getWhoClicked() instanceof Player player
-                && (isDisplayItem(event.getOldCursor())
-                || (session(player, event.getView().getTopInventory()) != null
-                && (event.getRawSlots().contains(RESULT_SLOT)
+        if (!(event.getWhoClicked() instanceof Player player)) {
+            return;
+        }
+        Inventory top = event.getView().getTopInventory();
+        Session session = session(player, top);
+        if (isDisplayItem(event.getOldCursor())
+                || (owns(top) && session == null)
+                || (session != null && (event.getRawSlots().contains(RESULT_SLOT)
                 || event.getRawSlots().stream().anyMatch(slot -> slot < 2
-                && isDisplayItem(event.getView().getItem(slot))))))) {
+                && isDisplayItem(event.getView().getItem(slot)))))) {
             event.setCancelled(true);
             syncLater(player);
         }
@@ -262,11 +296,18 @@ public class TradeScreen implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) {
             return;
         }
-        Session session = session(player, event.getInventory());
+        MerchantInventory inv = event.getInventory();
+        Session session = session(player, inv);
         if (session == null) {
+            if (owns(inv)) {
+                // Never let vanilla process a selection on our merchant without a valid session.
+                event.setCancelled(true);
+                clearDisplay(inv);
+                purge(player);
+                syncLater(player);
+            }
             return;
         }
-        MerchantInventory inv = event.getInventory();
         long revision = ++session.selection().revision;
         clearDisplay(inv);
         purge(player);
@@ -296,13 +337,21 @@ public class TradeScreen implements Listener {
         if (!(event.getPlayer() instanceof Player player)) {
             return;
         }
-        Session session = session(player, event.getInventory());
-        if (session == null) {
+        Inventory top = event.getInventory();
+        Session session = session(player, top);
+        boolean owns = owns(top);
+        if (session == null && !owns) {
             return;
         }
-        sessions.remove(player.getUniqueId());
-        lastTrade.remove(player.getUniqueId());
-        clearDisplay((MerchantInventory) event.getInventory());
+        if (session != null) {
+            sessions.remove(player.getUniqueId());
+            lastTrade.remove(player.getUniqueId());
+            ownMerchants.remove(session.merchant());
+        }
+        if (top instanceof MerchantInventory inv) {
+            ownMerchants.remove(inv.getMerchant());
+            clearDisplay(inv);
+        }
         purge(player);
         if (plugin.isEnabled()) {
             syncLater(player);
@@ -312,6 +361,22 @@ public class TradeScreen implements Listener {
     @EventHandler
     public void onJoin(PlayerJoinEvent event) {
         purge(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        Player player = event.getPlayer();
+        UUID id = player.getUniqueId();
+        Session session = sessions.remove(id);
+        if (session != null) {
+            ownMerchants.remove(session.merchant());
+        }
+        if (player.getOpenInventory().getTopInventory() instanceof MerchantInventory open) {
+            ownMerchants.remove(open.getMerchant());
+            clearDisplay(open);
+        }
+        lastTrade.remove(id);
+        purge(player);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -361,12 +426,15 @@ public class TradeScreen implements Listener {
     }
 
     public void closeAll() {
-        for (UUID id : new ArrayList<>(sessions.keySet())) {
-            Player player = Bukkit.getPlayer(id);
-            if (player != null) {
+        for (Player player : new ArrayList<>(Bukkit.getOnlinePlayers())) {
+            Inventory top = player.getOpenInventory().getTopInventory();
+            boolean ours = top instanceof MerchantInventory mi && ownMerchants.contains(mi.getMerchant());
+            if (sessions.containsKey(player.getUniqueId()) || ours) {
                 player.closeInventory();
             }
         }
         sessions.clear();
+        lastTrade.clear();
+        ownMerchants.clear();
     }
 }

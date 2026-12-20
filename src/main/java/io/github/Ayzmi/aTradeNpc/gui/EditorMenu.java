@@ -136,13 +136,21 @@ public class EditorMenu extends Menu {
                 }
             }
             case RENAME -> plugin.getPrompt().ask(player, "promptName", text -> {
-                String name = shop.isRemoved() ? null : plugin.getShopService().cleanName(player, text);
+                if (shop.isRemoved() || !shop.canEdit(player)) {
+                    closeLater();
+                    return;
+                }
+                String name = plugin.getShopService().cleanName(player, text);
                 if (name != null) {
                     plugin.getShopService().rename(shop, name);
                     plugin.getLang().send(player, "shopRenamed", "%name%", shop.getName());
                 }
                 new EditorMenu(plugin, player, shop, page).open();
-            }, () -> new EditorMenu(plugin, player, shop, page).open());
+            }, () -> {
+                if (!shop.isRemoved() && shop.canEdit(player)) {
+                    new EditorMenu(plugin, player, shop, page).open();
+                }
+            });
             case APPEARANCE -> switchTo(new AppearanceMenu(plugin, player, shop));
             case MOVE -> {
                 if (event.isRightClick()) {
@@ -162,7 +170,11 @@ public class EditorMenu extends Menu {
             plugin.getLang().send(player, "storageUnavailable");
             return;
         }
-        Bukkit.getScheduler().runTask(plugin, () -> player.openInventory(storage));
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (player.isOnline() && !shop.isRemoved() && shop.canEdit(player)) {
+                player.openInventory(storage);
+            }
+        });
     }
 
     private void addOffer(OfferType type) {

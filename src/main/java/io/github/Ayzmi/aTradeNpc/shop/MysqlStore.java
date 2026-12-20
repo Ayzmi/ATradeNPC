@@ -28,8 +28,9 @@ final class MysqlStore {
     }
 
     void initialize(String data) throws SQLException {
+        // INSERT IGNORE: if another server created the snapshot at the same time, keep that data.
         try (Connection connection = connect(); PreparedStatement statement = connection.prepareStatement(
-                "INSERT INTO atradenpc_snapshot (id,payload) VALUES (1,?)")) {
+                "INSERT IGNORE INTO atradenpc_snapshot (id,payload) VALUES (1,?)")) {
             statement.setString(1, data);
             statement.executeUpdate();
         }

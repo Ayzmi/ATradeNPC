@@ -122,10 +122,10 @@ public class ChestListener implements Listener {
         }
     }
 
-    /** Hoppers/droppers can't pull items out of a shop's storage. */
+    /** Hoppers/droppers can't pull items out of or push items into a shop's storage. */
     @EventHandler(ignoreCancelled = true)
     public void onHopper(InventoryMoveItemEvent event) {
-        if (enabled() && isShopInventory(event.getSource())) {
+        if (enabled() && (isShopInventory(event.getSource()) || isShopInventory(event.getDestination()))) {
             event.setCancelled(true);
         }
     }

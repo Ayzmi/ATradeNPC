@@ -60,11 +60,6 @@ public class ShopService {
             lang().send(player, "notLookingAtContainer");
             return null;
         }
-        TradeShop used = plugin.getShopManager().getByContainer(block);
-        if (used != null) {
-            lang().send(player, "containerAlreadyUsed", "%id%", String.valueOf(used.getId()));
-            return null;
-        }
         if (!player.hasPermission("atradenpc.admin") && !canAccess(player, block)) {
             lang().send(player, "containerNoAccess");
             return null;
@@ -72,6 +67,11 @@ public class ShopService {
         int limit = getLimit(player);
         if (limit >= 0 && plugin.getShopManager().getOwnedBy(player.getUniqueId()).size() >= limit) {
             lang().send(player, "shopLimitReached", "%limit%", String.valueOf(limit));
+            return null;
+        }
+        TradeShop used = plugin.getShopManager().getByContainer(block);
+        if (used != null) {
+            lang().send(player, "containerAlreadyUsed", "%id%", String.valueOf(used.getId()));
             return null;
         }
         Location loc = player.getLocation();
@@ -102,7 +102,7 @@ public class ShopService {
         PlayerInteractEvent test = new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK,
                 player.getInventory().getItemInMainHand(), block, BlockFace.UP, EquipmentSlot.HAND);
         Bukkit.getPluginManager().callEvent(test);
-        return test.useInteractedBlock() != Event.Result.DENY;
+        return !test.isCancelled() && test.useInteractedBlock() != Event.Result.DENY;
     }
 
     /** -1 = unlimited. The highest atradenpc.limit.N permission wins over the config default. */
@@ -132,10 +132,16 @@ public class ShopService {
 
     /** Moves the NPC. Player shops must stay near their chest. Sends the error message on failure. */
     public boolean move(Player player, TradeShop shop, Location loc) {
-        Block chest = shop.getChestBlock();
-        if (shop.getType() == ShopType.PLAYER && chest != null && !nearChest(chest, loc)) {
-            lang().send(player, "chestTooFar", "%distance%", String.valueOf((int) plugin.getSettings().maxChestDistance));
-            return false;
+        if (shop.getType() == ShopType.PLAYER) {
+            Block chest = shop.getChestBlock();
+            if (chest == null) {
+                lang().send(player, "storageUnavailable");
+                return false;
+            }
+            if (!nearChest(chest, loc)) {
+                lang().send(player, "chestTooFar", "%distance%", String.valueOf((int) plugin.getSettings().maxChestDistance));
+                return false;
+            }
         }
         ShopManager manager = plugin.getShopManager();
         manager.unindex(shop);
